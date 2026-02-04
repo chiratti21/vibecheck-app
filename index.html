@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Feedback Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #e2e8f0; }
+        .glass-panel { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+    </style>
+</head>
+<body class="p-6 min-h-screen">
+
+    <div class="max-w-6xl mx-auto space-y-6">
+       <header class="flex justify-between items-center mb-8">
+            <div class="flex items-center group cursor-default">
+                <div class="relative mr-4">
+                    <div class="absolute -inset-1 bg-gradient-to-r from-cyan-400 to-purple-600 rounded-full blur opacity-75 group-hover:opacity-100 transition duration-1000 group-hover:duration-200"></div>
+                    <div class="relative w-16 h-16 bg-slate-900 rounded-full flex items-center justify-center border border-slate-700">
+                        <i class="fa-solid fa-chart-line text-3xl text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500"></i>
+                    </div>
+                </div>
+                
+                <div>
+                    <h1 class="text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-600 drop-shadow-lg" style="font-family: 'Inter', sans-serif; letter-spacing: -1px;">
+                        VibeCheck
+                    </h1>
+                    <p class="text-cyan-300 text-sm mt-1 tracking-widest font-medium uppercase">
+                        Decode Customer Feelings with AI
+                    </p>
+                </div>
+            </div>
+            <button onclick="clearDatabase()" class="group text-xs text-red-400 hover:text-white border border-red-900 px-4 py-2 rounded-full bg-red-900/20 hover:bg-red-600 transition-all">
+                <i class="fa-solid fa-trash mr-1 group-hover:animate-bounce"></i> Reset Data
+            </button>
+        </header>
+
+        <div class="glass-panel p-6 rounded-2xl shadow-xl">
+            <textarea id="inputText" rows="3" 
+                class="w-full bg-slate-800/50 text-white rounded-xl p-4 border border-slate-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition placeholder-slate-500"
+                placeholder="Paste customer feedback here (Thai or English)..."></textarea>
+            
+            <div class="flex justify-end mt-3">
+                <button onclick="analyzeText()" id="analyzeBtn"
+                    class="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white px-6 py-2 rounded-lg font-semibold shadow-lg shadow-blue-900/50 transition-all transform active:scale-95 flex items-center">
+                    <i class="fa-solid fa-bolt mr-2"></i> Analyze
+                </button>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="glass-panel p-6 rounded-2xl shadow-lg">
+                <h3 class="text-lg font-semibold mb-4 text-blue-300"><i class="fa-solid fa-tags mr-2"></i>Top Topics</h3>
+                <div class="h-64 relative">
+                    <canvas id="topicChart"></canvas>
+                </div>
+            </div>
+
+            <div class="glass-panel p-6 rounded-2xl shadow-lg">
+                <h3 class="text-lg font-semibold mb-4 text-yellow-300"><i class="fa-solid fa-face-smile mr-2"></i>Customer Moods</h3>
+                <div class="h-64 relative">
+                    <canvas id="moodChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass-panel p-6 rounded-2xl shadow-lg">
+            <h3 class="text-lg font-semibold mb-4 text-slate-300">Recent Analysis</h3>
+            <div id="reviewsList" class="space-y-4 max-h-[500px] overflow-y-auto pr-2 custom-scrollbar">
+                </div>
+        </div>
+    </div>
+
+    <script>
+        // Global Chart Instances
+        let topicChartInstance = null;
+        let moodChartInstance = null;
+
+        // 1. Load Data on Start
+        window.onload = loadReviews;
+
+        async function analyzeText() {
+            const text = document.getElementById('inputText').value;
+            if (!text) return alert("Please enter some text!");
+
+            const btn = document.getElementById('analyzeBtn');
+            btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin mr-2"></i> Processing...';
+            btn.disabled = true;
+
+            try {
+                const res = await fetch('/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text })
+                });
+                const data = await res.json();
+                
+                document.getElementById('inputText').value = ''; // Clear input
+                loadReviews(); // Refresh Dashboard
+
+            } catch (err) {
+                alert("Error connecting to server. Make sure python app.py is running.");
+            } finally {
+                btn.innerHTML = '<i class="fa-solid fa-bolt mr-2"></i> Analyze';
+                btn.disabled = false;
+            }
+        }
+
+        async function loadReviews() {
+            try {
+                const res = await fetch('/reviews');
+                const reviews = await res.json();
+                
+                renderList(reviews);
+                updateCharts(reviews);
+            } catch (err) {
+                console.error("Failed to load reviews:", err);
+            }
+        }
+
+        function renderList(reviews) {
+            const container = document.getElementById('reviewsList');
+            container.innerHTML = reviews.slice().reverse().map(r => `
+                <div class="bg-slate-800/50 p-4 rounded-xl border border-slate-700 hover:border-slate-600 transition">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="flex items-center gap-2">
+                            <span class="text-2xl font-bold ${getScoreColor(r.sentiment_score)}">${r.sentiment_score}</span>
+                            <span class="text-xs text-slate-500 uppercase tracking-wider">/ 10</span>
+                        </div>
+                        <span class="px-3 py-1 rounded-full text-xs font-medium bg-slate-700 text-slate-300 border border-slate-600">
+                            ${r.mood}
+                        </span>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <p class="text-slate-300 text-sm mb-1 line-clamp-2">"${r.text}"</p>
+                        <p class="text-blue-400 text-xs font-medium">Suggestion: ${r.suggested_action}</p>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2">
+                        ${r.topics.map(t => `<span class="px-2 py-0.5 rounded text-[10px] bg-blue-900/30 text-blue-300 border border-blue-900/50">${t}</span>`).join('')}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function getScoreColor(score) {
+            if (score >= 8) return 'text-green-400';
+            if (score >= 5) return 'text-yellow-400';
+            return 'text-red-400';
+        }
+
+        function updateCharts(reviews) {
+            // 1. Count Topics
+            const topicCounts = {};
+            const moodCounts = {};
+
+            reviews.forEach(r => {
+                // Count Moods
+                if (r.mood) moodCounts[r.mood] = (moodCounts[r.mood] || 0) + 1;
+                
+                // Count Topics
+                if (r.topics && Array.isArray(r.topics)) {
+                    r.topics.forEach(t => {
+                        topicCounts[t] = (topicCounts[t] || 0) + 1;
+                    });
+                }
+            });
+
+            // 2. Prepare Data for Chart.js
+            const topicLabels = Object.keys(topicCounts).sort((a,b) => topicCounts[b] - topicCounts[a]).slice(0, 5); // Top 5
+            const topicData = topicLabels.map(k => topicCounts[k]);
+
+            const moodLabels = Object.keys(moodCounts);
+            const moodData = moodLabels.map(k => moodCounts[k]);
+
+            // 3. Draw Topics Chart (Bar)
+            const ctxTopic = document.getElementById('topicChart').getContext('2d');
+            if (topicChartInstance) topicChartInstance.destroy();
+            
+            topicChartInstance = new Chart(ctxTopic, {
+                type: 'bar',
+                data: {
+                    labels: topicLabels,
+                    datasets: [{
+                        label: 'Mentions',
+                        data: topicData,
+                        backgroundColor: '#3b82f6',
+                        borderRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
+                        x: { grid: { display: false }, ticks: { color: '#94a3b8' } }
+                    }
+                }
+            });
+
+            // 4. Draw Mood Chart (Doughnut)
+            const ctxMood = document.getElementById('moodChart').getContext('2d');
+            if (moodChartInstance) moodChartInstance.destroy();
+
+            moodChartInstance = new Chart(ctxMood, {
+                type: 'doughnut',
+                data: {
+                    labels: moodLabels,
+                    datasets: [{
+                        data: moodData,
+                        backgroundColor: ['#4ade80', '#facc15', '#f87171', '#60a5fa', '#c084fc'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { position: 'right', labels: { color: '#cbd5e1' } } 
+                    }
+                }
+            });
+        }
+
+        async function clearDatabase() {
+            if(!confirm("Clear all data?")) return;
+            await fetch('/clear', { method: 'POST' });
+            loadReviews();
+        }
+    </script>
+</body>
+</html>
